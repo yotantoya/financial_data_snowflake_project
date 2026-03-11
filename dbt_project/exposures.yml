@@ -1,0 +1,78 @@
+version: 2
+
+exposures:
+
+  # ---------------------------------------------------------------------------
+  # BI Dashboard: Executive Revenue Overview
+  # ---------------------------------------------------------------------------
+  - name: executive_revenue_dashboard
+    type: dashboard
+    maturity: high
+    url: "https://bi.company.internal/dashboards/revenue-overview"
+    description: >
+      Executive dashboard showing gross/net revenue by client, month, and
+      loyalty tier. Pulls from FCT_TRANSACTIONS and DIM_CUSTOMER.
+    depends_on:
+      - ref('fct_transactions')
+      - ref('dim_customer')
+      - ref('dim_date')
+      - ref('dim_client')
+      - ref('dim_payment_method')
+      - ref('dim_channel')
+    owner:
+      name: Finance Analytics Team
+      email: finance-analytics@company.internal
+
+  # ---------------------------------------------------------------------------
+  # BI Dashboard: Product Performance
+  # ---------------------------------------------------------------------------
+  - name: product_performance_dashboard
+    type: dashboard
+    maturity: medium
+    url: "https://bi.company.internal/dashboards/product-performance"
+    description: >
+      Product revenue, units sold, and refund rates by SKU, category, and client.
+      Pulls from FCT_ORDER_ITEMS and DIM_PRODUCT.
+    depends_on:
+      - ref('fct_order_items')
+      - ref('dim_product')
+      - ref('dim_date')
+      - ref('dim_client')
+    owner:
+      name: Product Analytics Team
+      email: product-analytics@company.internal
+
+  # ---------------------------------------------------------------------------
+  # ML Feature Store: Customer Lifetime Value model inputs
+  # ---------------------------------------------------------------------------
+  - name: clv_feature_store
+    type: ml
+    maturity: low
+    description: >
+      Feature store for the Customer Lifetime Value (CLV) machine learning model.
+      Aggregates transaction history per customer for model training and scoring.
+    depends_on:
+      - ref('fct_transactions')
+      - ref('dim_customer')
+      - ref('dim_date')
+    owner:
+      name: Data Science Team
+      email: data-science@company.internal
+
+  # ---------------------------------------------------------------------------
+  # Data Quality Report
+  # ---------------------------------------------------------------------------
+  - name: dq_monitoring_report
+    type: dashboard
+    maturity: high
+    description: >
+      Operational DQ monitoring report — violation rates, quarantine trends,
+      pipeline latency, and orphan key rates. Driven by MONITORING schema views.
+    depends_on:
+      - ref('fct_transactions')
+      - ref('fct_order_items')
+      - ref('dim_customer')
+      - ref('dim_product')
+    owner:
+      name: Data Engineering Team
+      email: data-engineering@company.internal

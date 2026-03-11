@@ -1,0 +1,51 @@
+financial_dw:
+  # ---------------------------------------------------------------------------
+  # target: dev  — developer workstation; points to DEV database
+  # ---------------------------------------------------------------------------
+  target: dev
+  outputs:
+
+    dev:
+      type:      snowflake
+      account:   "{{ env_var('SNOWFLAKE_ACCOUNT') }}"        # e.g. xy12345.us-east-1
+      user:      "{{ env_var('SNOWFLAKE_USER') }}"
+      password:  "{{ env_var('SNOWFLAKE_PASSWORD') }}"       # or use authenticator: externalbrowser
+      role:      ROLE_DEPLOYER
+      database:  FINANCIAL_DW_DEV
+      warehouse: TRANSFORM_WH
+      schema:    STAGING                                      # dbt default schema; overridden per layer
+      threads:   4
+      client_session_keep_alive: false
+      query_tag: "dbt_dev"
+
+    # -------------------------------------------------------------------------
+    # target: ci  — GitHub Actions CI runner (read-only secrets from vault)
+    # -------------------------------------------------------------------------
+    ci:
+      type:      snowflake
+      account:   "{{ env_var('SNOWFLAKE_ACCOUNT') }}"
+      user:      "{{ env_var('SNOWFLAKE_CI_USER') }}"
+      private_key_path: "{{ env_var('SNOWFLAKE_PRIVATE_KEY_PATH') }}"   # key-pair auth
+      role:      ROLE_DEPLOYER
+      database:  FINANCIAL_DW_QA
+      warehouse: TRANSFORM_WH
+      schema:    STAGING
+      threads:   8
+      client_session_keep_alive: false
+      query_tag: "dbt_ci"
+
+    # -------------------------------------------------------------------------
+    # target: prod  — production; key-pair auth only; no password in config
+    # -------------------------------------------------------------------------
+    prod:
+      type:      snowflake
+      account:   "{{ env_var('SNOWFLAKE_ACCOUNT') }}"
+      user:      "{{ env_var('SNOWFLAKE_PROD_USER') }}"
+      private_key_path: "{{ env_var('SNOWFLAKE_PRIVATE_KEY_PATH') }}"
+      role:      ROLE_DEPLOYER
+      database:  FINANCIAL_DW_PROD
+      warehouse: TRANSFORM_WH
+      schema:    STAGING
+      threads:   8
+      client_session_keep_alive: false
+      query_tag: "dbt_prod"

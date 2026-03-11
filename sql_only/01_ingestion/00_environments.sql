@@ -1,0 +1,111 @@
+-- =============================================================================
+-- 01_ingestion / 00_environments.sql
+-- Purpose : Bootstrap all Snowflake objects needed before any data is loaded.
+--           Databases, schemas, warehouses, roles.
+-- Run as  : SYSADMIN (DDL) + SECURITYADMIN (grants)
+-- =============================================================================
+
+-- ---------------------------------------------------------------------------
+-- 0. Databases (one per environment; run only in the target environment)
+-- ---------------------------------------------------------------------------
+CREATE DATABASE IF NOT EXISTS FINANCIAL_DW_DEV   DATA_RETENTION_TIME_IN_DAYS = 7;
+CREATE DATABASE IF NOT EXISTS FINANCIAL_DW_QA    DATA_RETENTION_TIME_IN_DAYS = 7;
+CREATE DATABASE IF NOT EXISTS FINANCIAL_DW_PROD  DATA_RETENTION_TIME_IN_DAYS = 1;
+-- Note: Outer TIME_TRAVEL is 1 day at DB level; overridden per schema below.
+
+USE DATABASE FINANCIAL_DW_DEV;  -- change to _QA or _PROD for each env
+
+-- ---------------------------------------------------------------------------
+-- 1. Schemas
+-- ---------------------------------------------------------------------------
+CREATE SCHEMA IF NOT EXISTS LANDING
+    DATA_RETENTION_TIME_IN_DAYS = 90
+    COMMENT = 'Raw ingested data — immutable, full time-travel for replay';
+
+CREATE TRANSIENT SCHEMA IF NOT EXISTS STAGING
+    DATA_RETENTION_TIME_IN_DAYS = 14
+    COMMENT = 'Cleaned and typed data with DQ flags — transient (no fail-safe overhead)';
+
+CREATE SCHEMA IF NOT EXISTS PRESENTATION
+    DATA_RETENTION_TIME_IN_DAYS = 7
+    COMMENT = 'Kimball star schema — dims and facts for analytics';
+
+CREATE TRANSIENT SCHEMA IF NOT EXISTS MONITORING
+    DATA_RETENTION_TIME_IN_DAYS = 30
+    COMMENT = 'DQ logs, task history, pipe status';
+
+-- ---------------------------------------------------------------------------
+-- 2. Warehouses
+-- ---------------------------------------------------------------------------
+CREATE WAREHOUSE IF NOT EXISTS INGEST_WH
+    WAREHOUSE_SIZE    = 'XSMALL'
+    AUTO_SUSPEND      = 60
+    AUTO_RESUME       = TRUE
+    MAX_CLUSTER_COUNT = 1
+    SCALING_POLICY    = 'ECONOMY'
+    COMMENT           = 'COPY INTO to LANDING — small files, minimal compute';
+
+CREATE WAREHOUSE IF NOT EXISTS TRANSFORM_WH
+    WAREHOUSE_SIZE    = 'SMALL'
+    AUTO_SUSPEND      = 120
+    AUTO_RESUME       = TRUE
+    MAX_CLUSTER_COUNT = 2
+    SCALING_POLICY    = 'STANDARD'
+    COMMENT           = 'STAGING + PRESENTATION transformation workload';
+
+CREATE WAREHOUSE IF NOT EXISTS ANALYST_WH
+    WAREHOUSE_SIZE    = 'SMALL'
+    AUTO_SUSPEND      = 60
+    AUTO_RESUME       = TRUE
+    MAX_CLUSTER_COUNT = 1
+    SCALING_POLICY    = 'ECONOMY'
+    COMMENT           = 'BI / ad-hoc analyst queries';
+
+-- ---------------------------------------------------------------------------
+-- 3. Roles  (run as SECURITYADMIN)
+-- ---------------------------------------------------------------------------
+CREATE ROLE IF NOT EXISTS ROLE_LANDING_LOADER
+    COMMENT = 'Can PUT files to stages and run COPY INTO LANDING tables';
+CREATE ROLE IF NOT EXISTS ROLE_STAGING_TRANSFORMER
+    COMMENT = 'Can SELECT from LANDING and write to STAGING';
+CREATE ROLE IF NOT EXISTS ROLE_PRESENTATION_LOADER
+    COMMENT = 'Can SELECT from STAGING and write to PRESENTATION';
+CREATE ROLE IF NOT EXISTS ROLE_ANALYST_READ
+    COMMENT = 'Read-only access to PRESENTATION — PII masked';
+CREATE ROLE IF NOT EXISTS ROLE_FINANCE_ANALYST
+    COMMENT = 'Like ANALYST_READ but with unmasked payment amounts';
+CREATE ROLE IF NOT EXISTS ROLE_ANALYST_PII
+    COMMENT = 'Like ANALYST_READ but with unmasked PII (email, name)';
+CREATE ROLE IF NOT EXISTS ROLE_DEPLOYER
+    COMMENT = 'CI/CD role — can create/replace objects in all schemas';
+
+-- Role hierarchy
+GRANT ROLE ROLE_ANALYST_READ        TO ROLE ROLE_FINANCE_ANALYST;
+GRANT ROLE ROLE_ANALYST_READ        TO ROLE ROLE_ANALYST_PII;
+GRANT ROLE ROLE_STAGING_TRANSFORMER TO ROLE ROLE_DEPLOYER;
+GRANT ROLE ROLE_PRESENTATION_LOADER TO ROLE ROLE_DEPLOYER;
+GRANT ROLE ROLE_DEPLOYER            TO ROLE SYSADMIN;
+
+-- Warehouse grants
+GRANT USAGE ON WAREHOUSE INGEST_WH    TO ROLE ROLE_LANDING_LOADER;
+GRANT USAGE ON WAREHOUSE TRANSFORM_WH TO ROLE ROLE_STAGING_TRANSFORMER;
+GRANT USAGE ON WAREHOUSE TRANSFORM_WH TO ROLE ROLE_PRESENTATION_LOADER;
+GRANT USAGE ON WAREHOUSE ANALYST_WH   TO ROLE ROLE_ANALYST_READ;
+
+-- Schema grants — LANDING
+GRANT USAGE ON SCHEMA FINANCIAL_DW_DEV.LANDING        TO ROLE ROLE_LANDING_LOADER;
+GRANT CREATE TABLE, CREATE STAGE ON SCHEMA FINANCIAL_DW_DEV.LANDING TO ROLE ROLE_LANDING_LOADER;
+GRANT SELECT ON ALL TABLES IN SCHEMA FINANCIAL_DW_DEV.LANDING TO ROLE ROLE_STAGING_TRANSFORMER;
+GRANT SELECT ON FUTURE TABLES IN SCHEMA FINANCIAL_DW_DEV.LANDING TO ROLE ROLE_STAGING_TRANSFORMER;
+
+-- Schema grants — STAGING
+GRANT USAGE ON SCHEMA FINANCIAL_DW_DEV.STAGING         TO ROLE ROLE_STAGING_TRANSFORMER;
+GRANT ALL PRIVILEGES ON SCHEMA FINANCIAL_DW_DEV.STAGING TO ROLE ROLE_STAGING_TRANSFORMER;
+GRANT SELECT ON ALL TABLES IN SCHEMA FINANCIAL_DW_DEV.STAGING TO ROLE ROLE_PRESENTATION_LOADER;
+GRANT SELECT ON FUTURE TABLES IN SCHEMA FINANCIAL_DW_DEV.STAGING TO ROLE ROLE_PRESENTATION_LOADER;
+
+-- Schema grants — PRESENTATION
+GRANT USAGE ON SCHEMA FINANCIAL_DW_DEV.PRESENTATION         TO ROLE ROLE_PRESENTATION_LOADER;
+GRANT ALL PRIVILEGES ON SCHEMA FINANCIAL_DW_DEV.PRESENTATION TO ROLE ROLE_PRESENTATION_LOADER;
+GRANT SELECT ON ALL TABLES IN SCHEMA FINANCIAL_DW_DEV.PRESENTATION TO ROLE ROLE_ANALYST_READ;
+GRANT SELECT ON FUTURE TABLES IN SCHEMA FINANCIAL_DW_DEV.PRESENTATION TO ROLE ROLE_ANALYST_READ;

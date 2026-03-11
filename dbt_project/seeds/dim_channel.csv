@@ -1,0 +1,7 @@
+channel_sk,channel_code,channel_name,channel_group,is_active
+1,ONLINE,Online / Web,DIGITAL,TRUE
+2,MOBILE,Mobile App,DIGITAL,TRUE
+3,INSTORE,In-Store,PHYSICAL,TRUE
+4,PHONE,Phone / Call Centre,OFFLINE,TRUE
+5,API,API / System-Generated,DIGITAL,TRUE
+-1,UNKNOWN,Unknown,UNKNOWN,FALSE

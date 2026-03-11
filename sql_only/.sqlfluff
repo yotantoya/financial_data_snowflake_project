@@ -1,0 +1,31 @@
+[sqlfluff]
+templater = jinja
+dialect   = snowflake
+
+# Maximum line length — Snowflake scripts are often verbose; 120 is pragmatic
+max_line_length = 120
+
+# Rules to exclude:
+#   L016 - line length (already set above, exclude the hard error)
+#   L034 - SELECT wildcards (we use SELECT * intentionally in some EDA queries)
+#   L036 - SELECT clause on same line as FROM (style preference)
+exclude_rules = L016, L034, L036
+
+[sqlfluff:indentation]
+indent_unit        = space
+tab_space_size     = 4
+indented_joins     = false
+indented_ctes      = false
+template_blocks_indent = false
+
+[sqlfluff:rules:L010]
+# Keywords uppercase
+capitalisation_policy = upper
+
+[sqlfluff:rules:L014]
+# Unquoted identifiers uppercase (Snowflake default)
+extended_capitalisation_policy = upper
+
+[sqlfluff:rules:L030]
+# Function names uppercase
+capitalisation_policy = upper

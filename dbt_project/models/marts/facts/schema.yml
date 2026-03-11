@@ -1,0 +1,81 @@
+version: 2
+
+models:
+
+  - name: fct_transactions
+    description: >
+      Transaction fact table — grain: one row per transaction per client.
+      Resolves all dimension surrogate keys; unresolvable FKs use sentinel -1.
+      Incremental MERGE on (transaction_id, client_sk).
+    columns:
+      - name: transaction_id
+        tests: [not_null]
+      - name: client_sk
+        tests: [not_null]
+      - name: order_date_sk
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_date')
+              field: date_sk
+      - name: customer_sk
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_customer')
+              field: customer_sk
+      - name: payment_method_sk
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_payment_method')
+              field: payment_method_sk
+      - name: channel_sk
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_channel')
+              field: channel_sk
+      - name: payment_amount
+        tests:
+          - dbt_expectations.expect_column_values_to_be_between:
+              min_value: 0
+              where: "is_refund = false and dq_flag = false"
+      - name: order_status
+        tests:
+          - accepted_values:
+              values: ['PENDING','PROCESSING','SHIPPED','DELIVERED','CANCELLED','REFUNDED']
+
+  - name: fct_order_items
+    description: >
+      Order item fact table — grain: one row per line item (transaction_id, item_seq, client_sk).
+      Links to dim_product (SCD2 — current version at time of sale) and fct_transactions for date_sk.
+    columns:
+      - name: transaction_id
+        tests: [not_null]
+      - name: item_seq
+        tests: [not_null]
+      - name: client_sk
+        tests: [not_null]
+      - name: product_sk
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_product')
+              field: product_sk
+      - name: order_date_sk
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_date')
+              field: date_sk
+      - name: quantity
+        tests:
+          - dbt_expectations.expect_column_values_to_be_between:
+              min_value: 1
+              where: "is_refund_line = false and dq_flag = false"
+      - name: line_total
+        tests:
+          - dbt_expectations.expect_column_values_to_be_between:
+              min_value: 0
+              where: "is_refund_line = false and dq_flag = false"

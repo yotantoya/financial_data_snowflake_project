@@ -1,0 +1,125 @@
+version: 2
+
+sources:
+
+  # ---------------------------------------------------------------------------
+  # Client A — CSV sources
+  # ---------------------------------------------------------------------------
+  - name: client_a_csv
+    description: "Client A raw CSV data loaded via COPY INTO into LANDING schema"
+    database: "{{ env_var('SNOWFLAKE_DATABASE', 'FINANCIAL_DW_DEV') }}"
+    schema: LANDING
+    loader: snowpipe
+    loaded_at_field: _loaded_at
+    freshness:
+      warn_after:  {count: 25, period: hour}
+      error_after: {count: 48, period: hour}
+
+    tables:
+      - name: CLIENT_A_CUSTOMERS
+        description: "Client A customer master — daily CSV export"
+        columns:
+          - name: customer_id
+            description: "Natural business key (e.g. CUST-A-001)"
+            tests: [not_null]
+          - name: email
+            description: "Customer email address — may contain invalid formats"
+          - name: loyalty_tier
+            description: "Loyalty tier (Bronze / Silver / Gold / Platinum) — mixed case in source"
+          - name: _loaded_at
+            tests: [not_null]
+
+      - name: CLIENT_A_ORDERS
+        description: "Client A order headers"
+        columns:
+          - name: order_id
+            tests: [not_null]
+          - name: customer_id
+            tests: [not_null]
+
+      - name: CLIENT_A_PRODUCTS
+        description: "Client A product catalogue"
+        columns:
+          - name: sku
+            tests: [not_null]
+          - name: unit_price
+            description: "List price — source may contain zero or negative values (BRD-06)"
+
+  # ---------------------------------------------------------------------------
+  # Client A — XML source (VARIANT rows)
+  # ---------------------------------------------------------------------------
+  - name: client_a_xml
+    description: "Client A XML transaction files loaded as VARIANT rows"
+    database: "{{ env_var('SNOWFLAKE_DATABASE', 'FINANCIAL_DW_DEV') }}"
+    schema: LANDING
+    loader: snowpipe
+    loaded_at_field: _loaded_at
+    freshness:
+      warn_after:  {count: 25, period: hour}
+      error_after: {count: 48, period: hour}
+
+    tables:
+      - name: CLIENT_A_TRANSACTIONS_XML
+        description: "Client A XML transactions — one row per file; parsed via XMLGET in staging"
+        columns:
+          - name: raw_xml
+            description: "Full XML document stored as VARIANT"
+            tests: [not_null]
+
+  # ---------------------------------------------------------------------------
+  # Client B / Client C — CSV sources
+  # ---------------------------------------------------------------------------
+  - name: client_b_csv
+    description: "Client B raw CSV data (folder labelled 'Client B'; files internally say 'ClientC' — BRD-13)"
+    database: "{{ env_var('SNOWFLAKE_DATABASE', 'FINANCIAL_DW_DEV') }}"
+    schema: LANDING
+    loader: snowpipe
+    loaded_at_field: _loaded_at
+    freshness:
+      warn_after:  {count: 25, period: hour}
+      error_after: {count: 48, period: hour}
+
+    tables:
+      - name: CLIENT_C_CUSTOMERS
+        description: "Client B customers (source file header says ClientC — accepted as CLIENT_B per BRD-13)"
+        columns:
+          - name: customer_id
+            tests: [not_null]
+
+      - name: CLIENT_C_ORDERS
+        description: "Client B orders"
+        columns:
+          - name: order_id
+            tests: [not_null]
+
+      - name: CLIENT_C_PRODUCTS
+        description: "Client B products"
+        columns:
+          - name: sku
+            tests: [not_null]
+
+      - name: CLIENT_C_PAYMENTS
+        description: "Client B payments — separate from transactions; joined on order_id"
+        columns:
+          - name: payment_id
+            tests: [not_null]
+
+  # ---------------------------------------------------------------------------
+  # Client B — JSON source (VARIANT rows)
+  # ---------------------------------------------------------------------------
+  - name: client_b_json
+    description: "Client B transactions.json — nested array flattened in staging"
+    database: "{{ env_var('SNOWFLAKE_DATABASE', 'FINANCIAL_DW_DEV') }}"
+    schema: LANDING
+    loader: snowpipe
+    loaded_at_field: _loaded_at
+    freshness:
+      warn_after:  {count: 25, period: hour}
+      error_after: {count: 48, period: hour}
+
+    tables:
+      - name: CLIENT_C_TRANSACTIONS_JSON
+        description: "Client B JSON transactions — raw_json VARIANT; use LATERAL FLATTEN on raw_json:transactions"
+        columns:
+          - name: raw_json
+            tests: [not_null]

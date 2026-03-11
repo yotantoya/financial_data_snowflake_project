@@ -1,0 +1,74 @@
+version: 2
+
+models:
+
+  - name: stg_client_b__customers
+    description: "Client B customers (source labels them ClientC — BRD-13) — deduplicated, normalised"
+    columns:
+      - name: customer_id
+        tests: [not_null, unique]
+      - name: client_id
+        tests: [{accepted_values: {values: ['CLIENT_B']}}]
+      - name: email_valid
+        tests: [{accepted_values: {values: [true, false]}}]
+      - name: loyalty_tier
+        tests:
+          - accepted_values:
+              values: ['BRONZE', 'SILVER', 'GOLD', 'PLATINUM', 'UNKNOWN']
+
+  - name: stg_client_b__orders
+    description: "Client B order headers — deduplicated, date parsed, status normalised"
+    columns:
+      - name: order_id
+        tests: [not_null, unique]
+      - name: client_id
+        tests: [{accepted_values: {values: ['CLIENT_B']}}]
+      - name: order_status
+        tests:
+          - accepted_values:
+              values: ['PENDING','PROCESSING','SHIPPED','DELIVERED','CANCELLED','REFUNDED']
+
+  - name: stg_client_b__products
+    description: "Client B products — sku normalised, unit_price validated"
+    columns:
+      - name: sku
+        tests: [not_null, unique]
+      - name: client_id
+        tests: [{accepted_values: {values: ['CLIENT_B']}}]
+      - name: unit_price
+        tests:
+          - dbt_expectations.expect_column_values_to_be_between:
+              min_value: 0
+              where: "dq_flag = false"
+
+  - name: stg_client_b__payments
+    description: "Client B payments — separate source; joined to orders on order_id"
+    columns:
+      - name: payment_id
+        tests: [not_null, unique]
+      - name: client_id
+        tests: [{accepted_values: {values: ['CLIENT_B']}}]
+      - name: amount
+        tests:
+          - dbt_expectations.expect_column_values_to_be_between:
+              min_value: 0
+              where: "is_refund = false and dq_flag = false"
+
+  - name: stg_client_b__transactions
+    description: "Client B JSON transactions — flattened from VARIANT, deduplicated (BRD-14)"
+    columns:
+      - name: transaction_id
+        tests: [not_null, unique]
+      - name: client_id
+        tests: [{accepted_values: {values: ['CLIENT_B']}}]
+      - name: order_date
+        tests:
+          - not_null:
+              where: "dq_flag = false"
+      - name: payment_amount
+        tests:
+          - dbt_expectations.expect_column_values_to_be_between:
+              min_value: 0
+              where: "is_refund = false and dq_flag = false"
+      - name: source_format
+        tests: [{accepted_values: {values: ['JSON']}}]

@@ -1,0 +1,4 @@
+client_sk,client_id,client_name,client_type,region,contract_start_date,is_active
+1,CLIENT_A,Acme Financial Services,CORPORATE,US-EAST,2022-01-01,TRUE
+2,CLIENT_B,Global Retail Partners,SMB,EU-WEST,2023-03-15,TRUE
+-1,UNKNOWN,Unknown Client,UNKNOWN,UNKNOWN,2020-01-01,FALSE

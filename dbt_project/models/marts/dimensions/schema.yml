@@ -1,0 +1,76 @@
+version: 2
+
+models:
+
+  - name: dim_date
+    description: "Date dimension — pre-generated spine 2020–2030 + unknown sentinel (date_sk=-1)"
+    columns:
+      - name: date_sk
+        description: "Integer surrogate key in YYYYMMDD format"
+        tests: [not_null, unique]
+      - name: calendar_date
+        tests:
+          - not_null:
+              where: "date_sk != -1"
+      - name: year_number
+        tests:
+          - dbt_expectations.expect_column_values_to_be_between:
+              min_value: -1
+              max_value: 2035
+      - name: month_number
+        tests:
+          - dbt_expectations.expect_column_values_to_be_between:
+              min_value: -1
+              max_value: 12
+      - name: day_of_week
+        tests:
+          - dbt_expectations.expect_column_values_to_be_between:
+              min_value: -1
+              max_value: 6
+
+  - name: dim_customer
+    description: "SCD2 customer dimension — dbt snapshot driven; unknown sentinel (customer_sk=-1)"
+    columns:
+      - name: customer_sk
+        description: "Surrogate key (hashed dbt_scd_id, or -1 for unknown)"
+        tests: [not_null]
+      - name: customer_id
+        tests: [not_null]
+      - name: client_id
+        tests:
+          - accepted_values:
+              values: ['CLIENT_A', 'CLIENT_B', 'UNKNOWN']
+      - name: loyalty_tier
+        tests:
+          - accepted_values:
+              values: ['BRONZE', 'SILVER', 'GOLD', 'PLATINUM', 'UNKNOWN']
+      - name: eff_start_date
+        tests: [not_null]
+      - name: eff_end_date
+        tests: [not_null]
+      - name: is_current
+        tests: [{accepted_values: {values: [true, false]}}]
+
+  - name: dim_product
+    description: "SCD2 product dimension — dbt snapshot driven; unknown sentinel (product_sk=-1)"
+    columns:
+      - name: product_sk
+        description: "Surrogate key (hashed dbt_scd_id, or -1 for unknown)"
+        tests: [not_null]
+      - name: sku
+        tests: [not_null]
+      - name: client_id
+        tests:
+          - accepted_values:
+              values: ['CLIENT_A', 'CLIENT_B', 'UNKNOWN']
+      - name: unit_price
+        tests:
+          - dbt_expectations.expect_column_values_to_be_between:
+              min_value: 0
+              where: "dq_flag = false and product_sk != -1"
+      - name: eff_start_date
+        tests: [not_null]
+      - name: eff_end_date
+        tests: [not_null]
+      - name: is_current
+        tests: [{accepted_values: {values: [true, false]}}]

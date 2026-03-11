@@ -1,0 +1,88 @@
+name: financial_dw
+version: "1.0.0"
+config-version: 2
+
+profile: financial_dw
+
+model-paths:     ["models"]
+analysis-paths:  ["analyses"]
+test-paths:      ["tests"]
+seed-paths:      ["seeds"]
+macro-paths:     ["macros"]
+snapshot-paths:  ["snapshots"]
+
+target-path:     "target"
+clean-targets:
+  - "target"
+  - "dbt_packages"
+
+# ---------------------------------------------------------------------------
+# Global model defaults
+# ---------------------------------------------------------------------------
+models:
+  financial_dw:
+    +persist_docs:
+      relation: true
+      columns: true
+
+    staging:
+      +materialized: view
+      +schema: STAGING
+      +transient: false          # views — no table-level option needed
+
+    intermediate:
+      +materialized: ephemeral   # no physical table; compiled into downstream CTEs
+
+    marts:
+      +materialized: table
+      +schema: PRESENTATION
+
+      dimensions:
+        +materialized: table
+        +post-hook:
+          - "{{ grant_select_to_analyst(this) }}"
+
+      facts:
+        +materialized: incremental
+        +incremental_strategy: merge
+        +post-hook:
+          - "{{ apply_cluster_keys(this) }}"
+          - "{{ grant_select_to_analyst(this) }}"
+
+# ---------------------------------------------------------------------------
+# Snapshots (SCD2 dimensions driven by dbt snapshot)
+# ---------------------------------------------------------------------------
+snapshots:
+  financial_dw:
+    +target_schema: PRESENTATION
+    +strategy: check
+    +unique_key: surrogate_key
+    +invalidate_hard_deletes: true
+    +post-hook:
+      - "{{ grant_select_to_analyst(this) }}"
+
+# ---------------------------------------------------------------------------
+# Seeds (static reference tables — DIM_CLIENT, DIM_PAYMENT_METHOD, DIM_CHANNEL)
+# ---------------------------------------------------------------------------
+seeds:
+  financial_dw:
+    +schema: PRESENTATION
+    +quote_columns: false
+
+# ---------------------------------------------------------------------------
+# Variables
+# ---------------------------------------------------------------------------
+vars:
+  financial_dw:
+    start_date:       "2020-01-01"   # date spine lower bound
+    end_date:         "2030-12-31"   # date spine upper bound
+    client_a_id:      "CLIENT_A"
+    client_b_id:      "CLIENT_B"
+    unknown_sk:       -1             # sentinel surrogate key for unresolvable FKs
+
+# ---------------------------------------------------------------------------
+# Dispatch (macro namespace resolution order)
+# ---------------------------------------------------------------------------
+dispatch:
+  - macro_namespace: dbt_utils
+    search_order: ["financial_dw", "dbt_utils"]

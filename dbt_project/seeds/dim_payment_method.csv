@@ -1,0 +1,10 @@
+payment_method_sk,method_code,method_name,method_category,is_active
+1,CREDITCARD,Credit Card,CARD,TRUE
+2,DEBITCARD,Debit Card,CARD,TRUE
+3,PAYPAL,PayPal,DIGITAL_WALLET,TRUE
+4,BANKTRANSFER,Bank Transfer,BANK,TRUE
+5,CASH,Cash,CASH,TRUE
+6,VOUCHER,Voucher / Gift Card,OTHER,TRUE
+7,APPLEPAY,Apple Pay,DIGITAL_WALLET,TRUE
+8,GOOGLEPAY,Google Pay,DIGITAL_WALLET,TRUE
+-1,UNKNOWN,Unknown,UNKNOWN,FALSE

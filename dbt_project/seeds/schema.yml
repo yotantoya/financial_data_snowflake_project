@@ -1,0 +1,26 @@
+version: 2
+
+seeds:
+  - name: dim_client
+    description: "Client reference table — seeded static values"
+    columns:
+      - name: client_sk
+        tests: [not_null, unique]
+      - name: client_id
+        tests: [not_null, unique]
+
+  - name: dim_payment_method
+    description: "Payment method reference table — seeded static values"
+    columns:
+      - name: payment_method_sk
+        tests: [not_null, unique]
+      - name: method_code
+        tests: [not_null, unique]
+
+  - name: dim_channel
+    description: "Sales channel reference table — seeded static values"
+    columns:
+      - name: channel_sk
+        tests: [not_null, unique]
+      - name: channel_code
+        tests: [not_null, unique]

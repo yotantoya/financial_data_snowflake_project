@@ -1,0 +1,52 @@
+version: 2
+
+models:
+
+  - name: int_customers_unified
+    description: >
+      UNION of stg_client_a__customers and stg_client_b__customers.
+      One row per (client_id, customer_id). Ephemeral — no physical table.
+    columns:
+      - name: surrogate_key
+        description: "Deterministic hash on (client_id, customer_id)"
+        tests: [not_null, unique]
+      - name: customer_id
+        tests: [not_null]
+      - name: client_id
+        tests:
+          - accepted_values:
+              values: ['CLIENT_A', 'CLIENT_B']
+
+  - name: int_products_unified
+    description: >
+      UNION of stg_client_a__products and stg_client_b__products.
+      One row per (client_id, sku). Ephemeral — no physical table.
+    columns:
+      - name: surrogate_key
+        description: "Deterministic hash on (client_id, sku)"
+        tests: [not_null, unique]
+      - name: sku
+        tests: [not_null]
+      - name: client_id
+        tests:
+          - accepted_values:
+              values: ['CLIENT_A', 'CLIENT_B']
+
+  - name: int_transactions_unified
+    description: >
+      UNION of stg_client_a__transactions (XML) and stg_client_b__transactions (JSON).
+      One row per (client_id, transaction_id). Ephemeral — no physical table.
+    columns:
+      - name: surrogate_key
+        description: "Deterministic hash on (client_id, transaction_id)"
+        tests: [not_null, unique]
+      - name: transaction_id
+        tests: [not_null]
+      - name: client_id
+        tests:
+          - accepted_values:
+              values: ['CLIENT_A', 'CLIENT_B']
+      - name: source_format
+        tests:
+          - accepted_values:
+              values: ['XML', 'JSON']

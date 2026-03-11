@@ -1,0 +1,196 @@
+name: SQL-Only CI/CD
+
+on:
+  pull_request:
+    branches: [main, develop]
+    paths:
+      - 'sql_only/**'
+  push:
+    branches: [main]
+    paths:
+      - 'sql_only/**'
+
+env:
+  SNOWSQL_ACCOUNT:  ${{ secrets.SNOWFLAKE_ACCOUNT }}
+  SNOWSQL_USER:     ${{ secrets.SNOWFLAKE_CI_USER }}
+  SNOWSQL_ROLE:     ROLE_DEPLOYER
+  SNOWSQL_DATABASE: FINANCIAL_DW_QA
+  SNOWSQL_WAREHOUSE: TRANSFORM_WH
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Job 1: Lint — check that every .sql file compiles (syntax check only)
+  # Uses sqlfluff with the Snowflake dialect.
+  # ---------------------------------------------------------------------------
+  sql-lint:
+    name: SQL Lint (sqlfluff)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install sqlfluff
+        run: pip install sqlfluff sqlfluff-templater-jinja
+
+      - name: Lint sql_only/**
+        run: |
+          sqlfluff lint sql_only/ \
+            --dialect snowflake \
+            --exclude-rules L016,L034 \
+            --processes 4
+
+  # ---------------------------------------------------------------------------
+  # Job 2: Deploy to QA — runs on every PR
+  # Executes all numbered scripts in folder order against FINANCIAL_DW_QA.
+  # Each folder is a stage; scripts within a folder run in filename order.
+  # ---------------------------------------------------------------------------
+  deploy-qa:
+    name: Deploy to QA
+    runs-on: ubuntu-latest
+    needs: sql-lint
+    if: github.event_name == 'pull_request'
+
+    env:
+      SNOWSQL_PWD:      ${{ secrets.SNOWFLAKE_CI_PASSWORD }}
+      SNOWSQL_DATABASE: FINANCIAL_DW_QA
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install SnowSQL
+        run: |
+          curl -O https://sfc-repo.snowflakecomputing.com/snowsql/bootstrap/1.2/linux_x86_64/snowsql-1.2.24-linux_x86_64.bash
+          bash snowsql-1.2.24-linux_x86_64.bash --nox11 -- -b /usr/local/bin
+          snowsql --version
+
+      - name: Detect changed SQL folders
+        id: changed
+        run: |
+          # Get the list of sql_only subdirectories that have changed files
+          git fetch origin ${{ github.base_ref }}
+          CHANGED_DIRS=$(git diff --name-only origin/${{ github.base_ref }}...HEAD \
+            | grep '^sql_only/' \
+            | awk -F'/' '{print $1"/"$2}' \
+            | sort -u)
+          echo "Changed dirs: $CHANGED_DIRS"
+          echo "dirs=$CHANGED_DIRS" >> $GITHUB_OUTPUT
+
+      - name: Run changed SQL scripts (QA)
+        run: |
+          # Execute every .sql file in each changed folder, in filename order.
+          # Folders are always executed in their numbered order (01_ before 02_ etc.)
+          for dir in $(echo "${{ steps.changed.outputs.dirs }}" | tr ' ' '\n' | sort); do
+            echo "=== Deploying: $dir ==="
+            for script in $(ls ${dir}/*.sql | sort); do
+              echo "--- Running: $script ---"
+              snowsql \
+                --accountname  "$SNOWSQL_ACCOUNT" \
+                --username     "$SNOWSQL_USER" \
+                --role         "$SNOWSQL_ROLE" \
+                --dbname       "$SNOWSQL_DATABASE" \
+                --warehouse    "$SNOWSQL_WAREHOUSE" \
+                --filename     "$script" \
+                --option       "exit_on_error=true" \
+                --option       "auto_completion=false"
+            done
+          done
+
+      - name: Post QA summary to PR
+        if: always()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const outcome = '${{ job.status }}';
+            const icon    = outcome === 'success' ? '✅' : '❌';
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: `${icon} **SQL QA Deploy** — \`${{ job.status }}\`\nCommit: \`${{ github.sha }}\`\nTarget: \`FINANCIAL_DW_QA\``
+            });
+
+  # ---------------------------------------------------------------------------
+  # Job 3: Deploy to PROD — runs on merge to main
+  # Runs ALL folders in strict order (00_ → 01_ → … → 06_).
+  # Uses key-pair auth in production (no password).
+  # ---------------------------------------------------------------------------
+  deploy-prod:
+    name: Deploy to PROD
+    runs-on: ubuntu-latest
+    needs: sql-lint
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    environment: production
+
+    env:
+      SNOWSQL_PRIVATE_KEY_PASSPHRASE: ${{ secrets.SNOWFLAKE_KEY_PASSPHRASE }}
+      SNOWSQL_DATABASE: FINANCIAL_DW_PROD
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install SnowSQL
+        run: |
+          curl -O https://sfc-repo.snowflakecomputing.com/snowsql/bootstrap/1.2/linux_x86_64/snowsql-1.2.24-linux_x86_64.bash
+          bash snowsql-1.2.24-linux_x86_64.bash --nox11 -- -b /usr/local/bin
+
+      - name: Write Snowflake private key
+        run: echo "${{ secrets.SNOWFLAKE_PRIVATE_KEY }}" > /tmp/snowflake_key.p8
+
+      - name: Deploy all folders to PROD (ordered)
+        run: |
+          # Run every sql_only subfolder in numeric order.
+          # Within each folder, scripts execute in filename sort order.
+          for dir in $(ls -d sql_only/0*/ | sort); do
+            echo ""
+            echo "======================================================"
+            echo "  DEPLOYING FOLDER: $dir"
+            echo "======================================================"
+            for script in $(ls ${dir}*.sql 2>/dev/null | sort); do
+              echo "  --> $script"
+              snowsql \
+                --accountname  "$SNOWSQL_ACCOUNT" \
+                --username     "${{ secrets.SNOWFLAKE_PROD_USER }}" \
+                --private-key-path /tmp/snowflake_key.p8 \
+                --role         ROLE_DEPLOYER \
+                --dbname       FINANCIAL_DW_PROD \
+                --warehouse    TRANSFORM_WH \
+                --filename     "$script" \
+                --option       "exit_on_error=true" \
+                --option       "auto_completion=false"
+              echo "  --> OK: $script"
+            done
+          done
+
+      - name: Clean up private key
+        if: always()
+        run: rm -f /tmp/snowflake_key.p8
+
+      - name: Notify on failure
+        if: failure()
+        uses: slackapi/slack-github-action@v1.26.0
+        with:
+          payload: |
+            {
+              "text": "🔴 sql_only PROD deploy FAILED on commit ${{ github.sha }}. See: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            }
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+
+      - name: Notify on success
+        if: success()
+        uses: slackapi/slack-github-action@v1.26.0
+        with:
+          payload: |
+            {
+              "text": "✅ sql_only PROD deploy succeeded — commit ${{ github.sha }}"
+            }
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
